@@ -1,7 +1,7 @@
 # Phase 7: Career Progression (Week 17-18)
 
 ## Goal
-Implement the full career arc: coaching license study system, job board with AI-generated openings, application and interview flow (using LLM dialogue from Phase 6), reputation system, and the ability to be fired or headhunted. The player starts unemployed and climbs through the ranks.
+Implement the full career arc with two starting paths: "Start Unemployed" (full career grind) and "Choose a Club" (skip to employed). Includes coaching license study system, job board with AI-generated openings, application and interview flow (using LLM dialogue from Phase 6), reputation system, and the ability to be fired or headhunted.
 
 ---
 
@@ -98,6 +98,34 @@ pub struct JobRequirements {
 - Random firings/resignations throughout season
 - More movement in summer (June-July) and January
 - Your own reputation affects which jobs you see (some approach you directly)
+
+### 7.2b "Choose a Club" Starting Path
+
+When the player selects "Choose a Club" in the New Game flow (Phase 2), the career system handles it differently:
+
+```rust
+pub struct ChooseClubConfig {
+    pub club_id: u64,
+    pub role: JobRole,
+    pub starting_salary: u32,
+    pub contract_years: u8,
+}
+```
+
+**How it works:**
+1. During New Game, player's background determines their starting license:
+   - Ex-Player: UEFA B | Sport Scientist: UEFA C | Scout: UEFA C | Fresh Graduate: None
+2. Job board is pre-filtered to show only positions matching the license
+3. Player picks a club and an available role
+4. They start the game **already employed** — no application or interview needed
+5. Full career progression still applies from that point:
+   - Can be fired if performance is poor
+   - Can be headhunted by better clubs
+   - Can study for higher licenses while employed
+   - Can resign and apply for other jobs
+6. Starting reputation is set based on the role level (lower role = lower starting reputation)
+
+**Key difference from unemployed path:** Skips the early grind of studying for first license + applying for first job. Gets the player into the core gameplay loop faster while still having meaningful career progression ahead.
 
 ### 7.3 Application + Interview Flow
 

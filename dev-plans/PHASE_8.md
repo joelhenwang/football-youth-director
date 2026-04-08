@@ -1,7 +1,7 @@
 # Phase 8: Match Simulation + Results (Week 19-20)
 
 ## Goal
-Implement the background match simulation engine that generates realistic results based on player attributes, tactics, and development. The director never watches matches live but receives detailed reports, key events, and performance ratings. Include the FA Youth Cup as a prestige knockout tournament.
+Implement the background match simulation engine that generates realistic results based on youth coaches' capability, player mentality/performance/capability/potential, and tactical setup. The director never watches matches live but receives detailed reports. Include the FA Youth Cup as a prestige knockout tournament and the **Evaluation Day match** as a special high-stakes match type.
 
 ---
 
@@ -14,10 +14,13 @@ Implement the background match simulation engine that generates realistic result
 The match engine is stat-based, not visual. It simulates a match by:
 
 1. **Calculate team strength** — aggregate of starting XI attributes weighted by position
-2. **Apply modifiers** — home advantage, morale, fatigue, tactical matchup
-3. **Simulate events** — goals, assists, cards, injuries (probability-based)
-4. **Generate match flow** — key moments timeline (chances, saves, goals)
-5. **Calculate ratings** — individual player performance ratings (1-10)
+2. **Apply coach factor** — youth coach's tactical knowledge, man management, motivation affect team performance
+3. **Apply player factors** — mentality (composure, determination, big match temperament), physical capability, current form
+4. **Apply modifiers** — home advantage, morale, fatigue, tactical matchup
+5. **Factor in potential** — high-potential players occasionally produce moments of brilliance beyond their current ability
+6. **Simulate events** — goals, assists, cards, injuries (probability-based)
+7. **Generate match flow** — key moments timeline (chances, saves, goals)
+8. **Calculate ratings** — individual player performance ratings (1-10)
 
 ```rust
 pub struct MatchEngine;
@@ -164,7 +167,8 @@ pub fn apply_match_development(
 ) {
     let base_xp = match match_type {
         MatchType::League => 1.0,
-        MatchType::Cup => 1.2,        // Higher stakes = more growth
+        MatchType::Cup => 1.2,           // Higher stakes = more growth
+        MatchType::EvaluationDay => 1.5, // Highest stakes — career-defining
         MatchType::Friendly => 0.6,
         MatchType::Tournament => 0.8,
     };
@@ -219,7 +223,7 @@ pub struct Fixture {
 **Schedule structure per age group:**
 - U18/U21: ~30 league matches + cup + friendlies
 - U14-U16: ~22 league matches + cup
-- U9-U13: ~15-20 matches (shorter format, festivals)
+- **Evaluation Day match**: 1 per season (late March/April) — special fixture type
 - FA Youth Cup: knockout rounds starting November
 
 ### 8.7 FA Youth Cup
@@ -246,7 +250,33 @@ pub struct CupRound {
 - Winning rounds = reputation boost, board happiness, media attention
 - Winning the cup = massive reputation event, potential real-world inspired celebration scene
 
-### 8.8 Director's Indirect Influence
+### 8.8 Evaluation Day Match
+
+A special match type that feeds into the Evaluation Day system (Phase 4):
+
+```rust
+pub enum MatchType {
+    League,
+    Cup,
+    Friendly,
+    Tournament,
+    EvaluationDay,  // Special: U16/U17 promotion cohort vs current youth contract squad
+}
+```
+
+**Evaluation Day match specifics:**
+- **Teams**: Promotion cohort (U16/U17 candidates) vs current youth contract squad
+- **Always interrupts auto-advance** — this is a must-attend event
+- **Enhanced report**: Individual performance ratings carry extra weight for youth contract decisions
+- **High development XP** (1.5x) — the pressure and stakes accelerate mental growth
+- **Mentality matters most**: Composure, determination, big match temperament heavily affect performance
+- **Potential factor amplified**: High-PA players may produce standout moments that reveal their ceiling
+- **Staff evaluate during the match**: Each staff member's assessment is colored by what they see
+- **Report feeds directly into EvaluationDayView** (Phase 4) for contract decisions
+
+This is where you see which players crumble under pressure and which ones rise. A B-grade player who dominates Evaluation Day might earn a contract over an A-grade player who freezes.
+
+### 8.9 Director's Indirect Influence
 
 The director doesn't pick the team or set tactics directly. Their influence on matches is:
 
@@ -286,13 +316,15 @@ The director doesn't pick the team or set tactics directly. Their influence on m
 
 ## Deliverables Checklist
 
-- [ ] Match engine generates realistic results based on team strength
+- [ ] Match engine factors in coach capability, player mentality, and potential
 - [ ] Match events (goals, cards, injuries) occur at realistic frequencies
 - [ ] Player ratings (1-10) correlate with attribute quality and match contribution
 - [ ] Match reports generated for director's inbox
 - [ ] Report detail varies based on whether director attended
 - [ ] Match experience boosts player development (especially mental attributes)
-- [ ] League fixtures generated for full season, all age groups
+- [ ] Evaluation Day match type works: cohort vs youth squad, enhanced reports, mentality emphasis
+- [ ] Evaluation Day results feed into Phase 4's EvaluationDayView for contract decisions
+- [ ] League fixtures generated for full season, all age groups (U14-U21)
 - [ ] FA Youth Cup bracket works with correct round progression
 - [ ] League tables update correctly after each match
 - [ ] Multiple age groups play on same day (director chooses which to attend)

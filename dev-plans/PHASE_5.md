@@ -1,7 +1,7 @@
 # Phase 5: Scouting + Recruitment (Week 11-13)
 
 ## Goal
-Implement the scouting network, scout deployment, scout report generation, trial system, intake decisions, and basic transfer market mechanics. The director builds their recruitment pipeline by deploying scouts, evaluating reports, inviting trialists, and competing with other clubs for talent.
+Implement the scouting network, scout deployment, scout report generation, trial system, intake decisions, and basic transfer market mechanics. Scouting focuses on **U14+ players** — U9-U13 come through the feeder pipeline (Phase 4). The director builds their recruitment pipeline by deploying scouts, evaluating reports, inviting trialists, and competing with other clubs for talent. Add prodigy scouting events where world-class clubs watch your best players.
 
 ---
 
@@ -100,17 +100,39 @@ In Phase 6, these can be enhanced/replaced with LLM-generated prose.
 
 The world contains many unattached/untracked youth players. Scouting is how you discover them:
 
-**Discovery mechanics:**
-1. **Region scouting** — scout discovers 2-5 players per week in a region, filtered by age group
+**Discovery mechanics (U14+ only — U9-U13 come through feeder pipeline):**
+1. **Region scouting** — scout discovers 2-5 U14+ players per week in a region
 2. **Tournament scouting** — high density: 5-10 players discovered, but only during tournament dates
 3. **Player-specific scouting** — deep dive on a known player, generates detailed report
-4. **Club scouting** — observe another academy's age group, discover their best players
+4. **Club scouting** — observe another academy's U14-U21 age groups, discover their best players
 5. **Network referrals** — occasionally scouts hear about players through contacts (passive discovery)
 
 **Discovery quality:**
 - Better scouts find better players (weighted probability towards higher PA)
 - Better-known regions have more competition from other clubs
 - Off-the-radar regions may have hidden gems (risk/reward)
+
+### 5.3b Prodigy Scouting Events
+
+When you have exceptional players (PA > threshold), world-class clubs may send scouts:
+
+```rust
+pub struct ProdigyScoutingEvent {
+    pub player_id: u64,
+    pub scouting_club: String,     // "A world-class Spanish club"
+    pub frequency: u8,             // How many times spotted (escalates over time)
+    pub agent_involved: bool,      // Agent may be facilitating
+    pub board_aware: bool,         // Board knows and may pressure you
+}
+```
+
+**Effects:**
+- Player's agent may start pushing for a move
+- Board may want to sell for a high fee (ROI pressure)
+- Player's morale: excited (wants the move) or loyal (wants to stay)
+- First team manager may accelerate promotion to retain the player
+- Other clubs may also notice and make approaches
+- Creates dramatic tension and dialogue opportunities (LLM)
 
 ### 5.4 Trial System
 

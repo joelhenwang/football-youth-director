@@ -1,7 +1,7 @@
 # Phase 4: Player Development + Training (Week 8-10)
 
 ## Goal
-Implement the FM-style attribute system with hidden potential, age-based growth curves, training simulation influenced by philosophy, training observation mechanics, Individual Development Plans (IDPs), and player profile UI with attribute visualizations.
+Implement the grade-based attribute display system (F- to S+ for youth, 1-20 integers after Evaluation Day), age-based growth curves with hidden potential, training simulation influenced by philosophy, training observation mechanics, the Evaluation Day match event, the U9-U13 feeder pipeline configuration, Individual Development Plans (IDPs), and player profile UI.
 
 ---
 
@@ -217,33 +217,123 @@ pub struct PhysicalGrowthProfile {
 
 This creates realistic scenarios where a big U14 dominates but a small U14 with better technique eventually becomes the better player.
 
-### 4.7 Frontend: Player Profiles
+### 4.7 Evaluation Day
+
+**`src-tauri/src/simulation/evaluation_day.rs`**
+
+The most emotionally charged event in the calendar. Once per season (late March/April), the U16/U17 promotion cohort plays a match against the current youth contract squad. The entire staff evaluates them, and grades convert to FM-style 1-20 integers.
+
+```rust
+pub struct EvaluationDay {
+    pub date: NaiveDate,
+    pub cohort: Vec<u64>,            // Player IDs being evaluated
+    pub match_result: Option<MatchResult>,
+    pub staff_evaluations: Vec<StaffEvaluation>,
+    pub final_ratings: HashMap<u64, EvaluationResult>,
+}
+
+pub struct StaffEvaluation {
+    pub staff_id: u64,
+    pub staff_role: StaffRole,
+    pub player_ratings: HashMap<u64, StaffPlayerRating>,
+}
+
+pub struct StaffPlayerRating {
+    pub overall_impression: u8,      // 1-10
+    pub recommended_for_contract: bool,
+    pub notes: String,
+}
+
+pub struct EvaluationResult {
+    pub player_id: u64,
+    pub match_performance: u8,       // 1-10 rating from the match
+    pub staff_consensus: f32,        // Average staff recommendation score
+    pub converted_attributes: bool,  // true = grades now show as 1-20 integers
+    pub recommended_action: EvaluationAction,
+}
+
+pub enum EvaluationAction {
+    OfferYouthContract,     // Staff recommends signing
+    Monitor,                // On the fence, extend trial
+    Release,                // Not good enough
+}
+```
+
+**Evaluation Day flow:**
+1. Calendar event triggers (interrupts auto-advance)
+2. Pre-match: Director sees cohort list, can review grades one last time
+3. Match simulates (special match type — see Phase 8)
+4. Post-match: All staff submit evaluations (auto-generated based on their judging ability)
+5. Director reviews staff consensus + their own observations
+6. **Grades convert to 1-20 integers** for the entire cohort
+7. Player profiles switch from grade display to number display
+8. Director makes youth contract decisions (10-18 spots) — this flows into the transfer/contract system
+9. Released players get exit conversations (LLM dialogue — emotional, consequential)
+
+**Senior staff involvement:**
+- If the first team manager attends (relationship-dependent), their evaluation carries extra weight
+- Sporting director may have input on specific players
+- This is where prodigy battles happen: board may pressure you to keep/release certain players
+
+### 4.8 Feeder Pipeline Configuration
+
+The director can influence the U9-U13 abstracted pipeline via budget and philosophy:
+
+**In the Board Meeting / Budget UI (Phase 3):**
+- Allocate a percentage of academy budget to grassroots (U9-U13)
+- Higher allocation = larger and better-quality U14 intake pool next summer
+- Philosophy setting cascades to feeder pipeline (affects what kind of players emerge)
+
+This is a strategic long-term investment: spending more on grassroots today means better intake in 2-3 years.
+
+### 4.9 Frontend: Player Profiles
 
 **`src/components/players/PlayerProfile.tsx`**
 
-Full player profile screen:
+Full player profile screen with **two display modes**:
+
+**Grade Mode (youth, pre-evaluation):**
 - **Header**: Name, photo placeholder (silhouette by position), age, nationality flag, position
-- **Attribute radar chart**: Pentagon/hexagon visualization of main attribute categories
-- **Attribute detail tabs**: Technical, Physical, Mental (each showing individual attributes 1-20 with bar charts)
-- **Hidden attributes**: Shown as "?" until revealed through observation. Director's assessment confidence percentage.
-- **Development history**: Line chart of CA over time
+- **Attribute display**: Grades (F- to S+) shown as colored letter badges
+  - S/S+: Gold | A: Green | B: Blue | C: Gray | D: Orange | F: Red
+- **Relative context**: "B for a U14 Winger" shown below each grade
+- **Attribute radar chart**: Pentagon visualization using grade tiers (not raw values)
+- **Hidden attributes**: Shown as "?" until revealed through observation
+- **Grade trend arrows**: Up/down/stable indicators showing recent development direction
 - **IDP section**: Current plan, milestones, focus areas
-- **Personal info**: Contract, morale, fitness, injury status, parent influence
+- **Personal info**: Contract status, morale, fitness, injury status, parent influence
+
+**Number Mode (post-Evaluation Day, youth contract holders):**
+- Same layout but attributes show as **1-20 integers** with bar charts
+- Development history: Line chart of attribute values over time
+- Cleaner, more FM-like presentation
+- Previous grade history still visible in a "Youth Development" tab
 
 **`src/components/players/SquadView.tsx`**
 
 Squad overview per age group:
-- Table with sortable columns (name, position, age, CA, key attributes)
-- Filter by age group (U9, U10, ... U21)
+- Table with sortable columns (name, position, age, key attributes)
+- Attributes show as grades or numbers depending on player's `evaluated` flag
+- Filter by age group (U14, U15, ... U21)
 - Quick-compare: select 2-3 players to compare side by side
 - Color coding: green (developing well), yellow (stagnating), red (declining/issues)
 
 **`src/components/players/AttributeRadar.tsx`**
 - Reusable radar chart component (6 axes: Technical, Physical, Mental, etc.)
+- Works in both grade mode and number mode
 - Overlay mode for comparing players
 - Animated transitions when attributes change
 
-### 4.8 Tauri Commands
+**`src/components/evaluation/EvaluationDayView.tsx`**
+- Special full-screen view for Evaluation Day
+- Cohort list with current grades
+- Match result and individual performance ratings
+- Staff evaluation summaries (each staff member's recommendation)
+- Side-by-side: staff consensus vs your observations
+- Decision buttons per player: "Offer Youth Contract" / "Monitor" / "Release"
+- Emotional weight: illustrations/scenes for key moments (Phase 9)
+
+### 4.10 Tauri Commands
 
 ```rust
 #[tauri::command]
@@ -260,24 +350,38 @@ async fn set_player_idp(state: State<'_, AppState>, idp: IndividualDevelopmentPl
 
 #[tauri::command]
 async fn get_development_history(state: State<'_, AppState>, player_id: u64) -> Result<Vec<DevelopmentSnapshot>, String>;
+
+#[tauri::command]
+async fn get_evaluation_day(state: State<'_, AppState>) -> Result<EvaluationDay, String>;
+
+#[tauri::command]
+async fn submit_evaluation_decisions(state: State<'_, AppState>, decisions: Vec<(u64, EvaluationAction)>) -> Result<(), String>;
+
+#[tauri::command]
+async fn set_grassroots_budget(state: State<'_, AppState>, percentage: f32) -> Result<(), String>;
 ```
 
-`PlayerView` vs `Player`: `PlayerView` only includes attributes the director has revealed. Hidden attributes show as `None` until observed.
+`PlayerView` vs `Player`: `PlayerView` shows grades (for unevaluated youth) or integers (for evaluated players). Hidden attributes show as `None` until revealed through observation.
 
 ---
 
 ## Deliverables Checklist
 
+- [ ] Grade system displays F- to S+ for youth players, relative to age group + position
+- [ ] Grades update as players develop (trending arrows)
+- [ ] Evaluation Day match event triggers correctly in late season
+- [ ] Staff evaluations auto-generate based on staff judging ability
+- [ ] Grades convert to 1-20 integers for promotion cohort after Evaluation Day
+- [ ] Player profile UI switches from grade mode to number mode after evaluation
+- [ ] Youth contract decisions (10-18 spots) work after Evaluation Day
 - [ ] Players develop daily based on training, coaching, facilities
 - [ ] Development rate follows realistic age curves
 - [ ] Philosophy affects which attributes grow faster
 - [ ] Training observation reveals hidden attributes over time
 - [ ] IDP system works: set focus, see accelerated growth in chosen attributes
 - [ ] Physical growth model creates realistic early/late maturer dynamics
-- [ ] Player profile UI shows attributes, radar chart, development history
-- [ ] Squad view with filtering, sorting, and comparison
+- [ ] Feeder pipeline budget allocation influences next year's U14 intake quality
 - [ ] Advance 1 season: player attributes show realistic growth patterns
-- [ ] High-potential players develop faster than low-potential ones
 
 ---
 
@@ -285,18 +389,22 @@ async fn get_development_history(state: State<'_, AppState>, player_id: u64) -> 
 
 ```
 src-tauri/src/simulation/
-  development.rs, training.rs, physical_growth.rs
+  development.rs, training.rs, physical_growth.rs, evaluation_day.rs
 
 src-tauri/src/data/
-  idp.rs
+  idp.rs, grades.rs
 
 src/components/players/
   PlayerProfile.tsx, SquadView.tsx, AttributeRadar.tsx,
-  AttributeDetail.tsx, DevelopmentChart.tsx, IDPEditor.tsx
+  AttributeDetail.tsx, GradeBadge.tsx, DevelopmentChart.tsx, IDPEditor.tsx
+
+src/components/evaluation/
+  EvaluationDayView.tsx, CohortList.tsx, StaffEvaluations.tsx,
+  ContractDecisions.tsx
 
 src/stores/
   playerStore.ts
 
 src/types/
-  player.ts
+  player.ts, grades.ts
 ```

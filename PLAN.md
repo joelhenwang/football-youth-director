@@ -28,7 +28,7 @@ Build an open-source football youth academy management sim where the player **is
 You are a **Youth Director**. You do NOT watch matches — you manage people, make decisions, and navigate politics. Key interactions happen through LLM-generated dialogue trees.
 
 ### Career Mode
-1. **Start unemployed** — choose background (ex-player, sport scientist, scout, fresh graduate)
+1. **Start unemployed or choose a Club** — choose background (ex-player, sport scientist, scout, fresh graduate)
 2. **Study for coaching licenses** — UEFA C -> B -> A -> Pro/Youth A (costs time + money, unlocks job tiers)
 3. **Apply for jobs** — browse openings, submit applications, interview (LLM dialogue)
 4. **Get hired** — start at a small club, work your way up
@@ -44,45 +44,47 @@ You are a **Youth Director**. You do NOT watch matches — you manage people, ma
 - Manage recruitment budget
 
 **2. Training & Development**
-- Set training philosophy (possession, direct, high-press, etc.)
+- Set training philosophy (possession, direct, high-press, mentality, technical, etc.)
 - Design development paths per player (Individual Development Plans)
 - Observe training sessions (choose which age group — opportunity cost)
 - FM-style attributes with hidden potential
 - Injury/load management via sports science
 
 **3. Politics & Relationships**
-- **Board**: Budget requests, justify ROI, present academy value
-- **First team manager**: Philosophy alignment, player promotion timing, resist demands for unready players
+- **Board**: Budget requests, justify ROI, fight for prodigy retention or acquisition, present academy quarterly value
+- **First team manager**: Philosophy alignment, player promotion timing, resist demands for unready players, persuade prodigy promotion
 - **Parents**: Manage expectations, especially for younger age groups
 - **Agents**: Negotiate, resist destabilization, leverage good agents
-- **Coaches**: Hire, fire, mentor, align to your philosophy ("coach of coaches")
+- **Coaches**: Hire, fire, mentor, align to your philosophy, interact with Football Director and/or President for staff management ("coach of coaches only at the youth domain")
 - **Players**: Morale, discipline, welfare, contract talks (LLM dialogue)
 
 ### Time System
 - **Day-by-day simulation** with a calendar
+- Plan weekly/monthly agenda
 - Each day: choose activities from available options (observe training, meet player, review scouts, etc.)
-- Time management IS the core tension — you can't be everywhere
+- Decide on sudden conflicting options (eg. observe/meet potential prodigy in person vs urgent meeting with board)
+- Time and Relationship management IS the core tension — you can't be everywhere and please everyone
 - Weekly rhythm: training days, match days, meeting days
 - Seasonal rhythm: pre-season trials, transfer windows, scholarship decisions, end-of-season reviews
 
 ### Key Decision Points
 - **Release/retain players** (ages 14-16) — emotionally heavy, long-term consequences
-- **Scholarship offers** (U16) — 10-15 spots, wrong balance has 3-5 year impact
-- **Professional contracts** (U18) — financial risk vs losing talent
-- **First team promotion** — timing is everything
+- **Youth contract offers** (ages 15-16) — youth contract decision day, 10-18 spots, expectations delivery, wrong balance has 3-5 year impact
+- **Professional contracts** (U18) — financial risk vs losing talent, agent/parents/board/senior coach pressure
+- **First team promotion** — timing is everything, agent/parents/board/senior coach pressure
 - **Loan destinations** — good loan accelerates, bad loan ruins
 - **Philosophy** — cascading effects on all development
 
 ### Match System
-- Matches happen in the background (simulated by game engine)
+- Matches happen in the background (simulated by game engine: youth coaches capability, young athlete mentality/perfomance/capability/potential)
 - You receive **results, reports, and highlights** (text + pre-rendered scenes)
 - Your influence is indirect: training, tactics philosophy, team selection guidance to coaches
-- Key moments surface as events (e.g., "Your U18 striker scored a hat-trick in the FA Youth Cup")
+- Key moments surface as events (e.g., "Your U18 striker scored a hat-trick in the FA Youth Cup", "Your U16 prodigy is being scouted by World class clubs")
 
 ### World Structure
 - Real-world inspired leagues (fictional names, real structure)
 - 4-tier academy category system (EPPP model)
-- Age groups: U9 through U21/U23
+- Age groups: U14 through U21/U23
 - 150-250 players at Category 1, fewer at lower tiers
 - Moddable: JSON/TOML data files for clubs, leagues, player names, nationalities
 
@@ -139,7 +141,7 @@ trait LlmBackend {
 - Grammar guarantees valid JSON output — no parsing failures
 - Each node: NPC line + emotion + 3 player response choices with tone and outcome hints
 - The `<think>` tags from the Thinking model are stripped before parsing — but the chain-of-thought reasoning improves dialogue quality for free
-- **Lazy branching**: generate next node only when player picks a choice (1-2 sec, masked by "NPC thinking" animation)
+- **Lazy branching**: generate next node only when player picks a choice (1-2 sec, masked by "NPC thinking" animation, use "thinking" to describe NPC emotion)
 
 ### Prompt Template (ChatML format)
 ```
@@ -286,6 +288,13 @@ Current Ability (1-200), Potential Ability (1-200), Professionalism, Ambition, L
 
 ### Youth-Specific
 Development Speed, Adaptability, Homesickness Risk, Parent Influence (high for younger players)
+
+### Note
+Attributes are shown as grades (F-) through (S+), and they are relative to their age group and position.
+Meaning that if a U12 player has 'A' tier in dribbling for his age group + position combo but doesn't improve after his jump for U14 class, it might downgrade (also depends on the position, eg. 'A' tier dribbling as a Center Back might mantain as 'A' tier when he gets older)
+
+### Attributes grade conversion to numerical values
+The grades of the youth players are converted to FM-like numerical values (float with 1 decimal value on the backend but integer on the frontend) on the day of youth contract decisions. It is always the day after the current youth team plays against the to-be promoted players (later half of the season) and are evaluated by the whole youth staff and, possibly, by the senior squad staff. (Think of a per-position conversion algorithm)
 
 ---
 

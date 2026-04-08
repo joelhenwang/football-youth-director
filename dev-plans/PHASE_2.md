@@ -1,7 +1,7 @@
 # Phase 2: Data Model + New Game (Week 3-4)
 
 ## Goal
-Define the core Rust data structures for the game world, create moddable JSON data files for clubs and leagues, implement player generation with FM-style attributes, and build the "New Game" flow where the player creates their Youth Director character.
+Define the core Rust data structures for the game world, create moddable JSON data files for clubs and leagues, implement player generation with the grade-based attribute system (F- to S+ for youth, FM-style 1-20 after Evaluation Day), build the U9-U13 feeder pipeline abstraction, and create the "New Game" flow with both "Start Unemployed" and "Choose a Club" paths.
 
 ---
 
@@ -22,16 +22,17 @@ pub struct Player {
     pub position: Position,
     pub secondary_positions: Vec<Position>,
 
-    // Technical attributes (1-20)
-    pub technical: TechnicalAttributes,
-    // Physical attributes (1-20)
+    // Raw attributes (f32, backend only — never shown directly to player for youth)
+    pub technical: TechnicalAttributes,   // f32 values 1.0-20.0
     pub physical: PhysicalAttributes,
-    // Mental attributes (1-20)
     pub mental: MentalAttributes,
     // Hidden attributes
     pub hidden: HiddenAttributes,
     // Youth-specific
     pub youth: YouthAttributes,
+
+    // Display mode: grades for youth (U14-U15), numbers after Evaluation Day
+    pub evaluated: bool,  // false = show grades, true = show 1-20 integers
 
     // State
     pub club_id: Option<u64>,
@@ -43,46 +44,46 @@ pub struct Player {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TechnicalAttributes {
-    pub crossing: u8,
-    pub dribbling: u8,
-    pub finishing: u8,
-    pub first_touch: u8,
-    pub heading: u8,
-    pub long_shots: u8,
-    pub passing: u8,
-    pub technique: u8,
-    pub free_kicks: u8,
-    pub corners: u8,
+    pub crossing: f32,       // Backend: 1.0-20.0 (float for granular growth)
+    pub dribbling: f32,
+    pub finishing: f32,
+    pub first_touch: f32,
+    pub heading: f32,
+    pub long_shots: f32,
+    pub passing: f32,
+    pub technique: f32,
+    pub free_kicks: f32,
+    pub corners: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhysicalAttributes {
-    pub acceleration: u8,
-    pub pace: u8,
-    pub stamina: u8,
-    pub strength: u8,
-    pub agility: u8,
-    pub balance: u8,
-    pub jumping: u8,
-    pub natural_fitness: u8,
+    pub acceleration: f32,
+    pub pace: f32,
+    pub stamina: f32,
+    pub strength: f32,
+    pub agility: f32,
+    pub balance: f32,
+    pub jumping: f32,
+    pub natural_fitness: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MentalAttributes {
-    pub aggression: u8,
-    pub anticipation: u8,
-    pub bravery: u8,
-    pub composure: u8,
-    pub concentration: u8,
-    pub decisions: u8,
-    pub determination: u8,
-    pub flair: u8,
-    pub leadership: u8,
-    pub off_the_ball: u8,
-    pub positioning: u8,
-    pub teamwork: u8,
-    pub vision: u8,
-    pub work_rate: u8,
+    pub aggression: f32,
+    pub anticipation: f32,
+    pub bravery: f32,
+    pub composure: f32,
+    pub concentration: f32,
+    pub decisions: f32,
+    pub determination: f32,
+    pub flair: f32,
+    pub leadership: f32,
+    pub off_the_ball: f32,
+    pub positioning: f32,
+    pub teamwork: f32,
+    pub vision: f32,
+    pub work_rate: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,6 +107,98 @@ pub struct YouthAttributes {
     pub parent_influence: u8,      // 1-20 (higher for younger players)
 }
 ```
+
+### 2.1b Grade System
+
+**`src-tauri/src/data/grades.rs`**
+
+Youth players (U14-U15, and U16+ who haven't been evaluated yet) display attributes as grades, **relative to their age group and position**. The backend stores raw floats; grades are a display layer.
+
+```rust
+/// 18-tier grade system: F-, F, F+, D-, D, D+, C-, C, C+, B-, B, B+, A-, A, A+, S-, S, S+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Grade {
+    FMinus, F, FPlus,
+    DMinus, D, DPlus,
+    CMinus, C, CPlus,
+    BMinus, B, BPlus,
+    AMinus, A, APlus,
+    SMinus, S, SPlus,
+}
+
+/// Convert a raw attribute value to a grade, relative to age group + position
+pub fn attribute_to_grade(
+    raw_value: f32,
+    age_group: AgeGroup,
+    position: Position,
+    attribute_name: &str,
+) -> Grade {
+    // Look up percentile table for this age_group + position + attribute
+    let percentile_table = get_percentile_table(age_group, position, attribute_name);
+    // Map raw value to percentile, then percentile to grade
+    let percentile = percentile_table.value_to_percentile(raw_value);
+    percentile_to_grade(percentile)
+}
+
+/// After Evaluation Day: convert raw f32 to integer 1-20 for display
+pub fn attribute_to_integer(raw_value: f32) -> u8 {
+    raw_value.round().clamp(1.0, 20.0) as u8
+}
+```
+
+**Grade-to-percentile mapping:**
+- S+: top 1% | S: top 3% | S-: top 5%
+- A+: top 8% | A: top 12% | A-: top 17%
+- B+: top 23% | B: top 30% | B-: top 38%
+- C+: top 47% | C: top 56% | C-: top 65%
+- D+: top 74% | D: top 82% | D-: top 89%
+- F+: top 94% | F: top 97% | F-: bottom 3%
+
+**Key design point:** A "B" rated dribbling for a U14 center back means something very different from a "B" rated dribbling for a U14 winger. The percentile tables are per-position, reflecting real expectations.
+
+**Percentile tables** are defined in `src-tauri/resources/data/grade_tables.toml` (moddable).
+
+### 2.1c Feeder Pipeline (U9-U13 Abstraction)
+
+**`src-tauri/src/simulation/feeder_pipeline.rs`**
+
+U9-U13 age groups exist as an abstracted pipeline — not individually managed:
+
+```rust
+pub struct FeederPipeline {
+    pub academy_category: AcademyCategory,
+    pub facilities_quality: u8,
+    pub philosophy: Option<Philosophy>,
+    pub regional_talent_level: u8,    // 1-20, based on club location
+    pub grassroots_investment: u8,    // 1-20, from budget allocation
+}
+
+impl FeederPipeline {
+    /// Generate U14 intake candidates each summer (June)
+    /// Returns a pool of players for the director to evaluate/trial
+    pub fn generate_u14_intake(&self, season_year: u16) -> Vec<Player> {
+        let pool_size = match self.academy_category {
+            AcademyCategory::Category1 => 20..30,  // Large intake pool
+            AcademyCategory::Category2 => 15..22,
+            AcademyCategory::Category3 => 10..16,
+            AcademyCategory::Category4 => 6..12,
+        };
+        // Generate players with quality influenced by:
+        // - Academy category (higher = better average talent)
+        // - Facilities (affect physical development)
+        // - Philosophy (affect which attributes are stronger)
+        // - Regional talent level
+        // - Grassroots investment (budget allocated to U9-U13 in Phase 3)
+        // Players arrive as U14 candidates for trials
+    }
+}
+```
+
+The director can influence the feeder pipeline indirectly via:
+- **Budget allocation**: More grassroots spending = larger, better intake pool
+- **Philosophy**: Shapes what kind of players emerge (technical vs physical)
+- **Facilities**: Better facilities = better physical development
+- **Reputation**: Higher club/academy reputation attracts better local talent
 
 **`src-tauri/src/data/staff.rs`**
 ```rust
@@ -211,17 +304,18 @@ Attribute definitions with metadata:
 
 **`src-tauri/src/simulation/player_gen.rs`**
 
-The player generator creates realistic youth players:
+The player generator creates realistic youth players for age groups **U14 through U21**:
 
 1. **Pick nationality** — weighted by club's recruitment range
 2. **Pick name** — from nationality name pools
-3. **Generate age** — based on which age group (U9-U21)
+3. **Generate age** — based on which age group (U14-U21)
 4. **Set position** — weighted distribution (more midfielders, fewer GKs)
 5. **Generate potential ability** — normal distribution, higher for better academies
 6. **Generate current ability** — fraction of potential, based on age
-7. **Distribute attributes** — based on CA, position templates, and randomness
+7. **Distribute attributes** — based on CA, position templates, and randomness (stored as f32)
 8. **Set hidden attributes** — professionalism, ambition, etc. (random with some position correlation)
 9. **Set youth attributes** — development speed, adaptability, parent influence inversely correlated with age
+10. **Set evaluated flag** — `false` for U14-U15, potentially `true` for U16+ who were already evaluated in previous seasons
 
 **Attribute distribution algorithm:**
 - Each position has a weight template (e.g., striker: high finishing, pace; midfielder: high passing, vision)
@@ -277,20 +371,27 @@ pub enum LicenseLevel {
 Multi-step wizard:
 
 1. **Welcome screen** — Game title, "New Game" / "Load Game" / "Settings"
-2. **Director creation**:
+2. **Game mode selection**:
+   - **Start Unemployed** — Full career grind from zero. Study for licenses, apply for jobs, work your way up.
+   - **Choose a Club** — Skip to employed. Pick a club and role from available positions that match your chosen background/license. Still has full career progression (can be fired, headhunted, promoted).
+3. **Director creation**:
    - First name + Last name (text inputs)
    - Date of birth (date picker, determines starting age)
    - Background selection (4 cards with descriptions + starting bonuses):
-     - Ex-Player: +reputation, faster license progress, weaker admin
-     - Sport Scientist: +player development insight, +sports science knowledge
-     - Scout: +scouting knowledge, wider network, start with contacts
-     - Fresh Graduate: Blank slate, all-round average, most flexible
-3. **Difficulty / World settings**:
-   - Starting license: None (hardest) / UEFA C (normal) / UEFA B (easy)
-   - Starting funds: Low / Medium / High
+     - Ex-Player: +reputation, faster license progress, weaker admin. Starts with UEFA B.
+     - Sport Scientist: +player development insight, +sports science knowledge. Starts with UEFA C.
+     - Scout: +scouting knowledge, wider network, start with contacts. Starts with UEFA C.
+     - Fresh Graduate: Blank slate, all-round average, most flexible. Starts with no license.
+4. **[If "Choose a Club"]** — Club selection screen:
+   - Browse available clubs filtered by your license level
+   - Show club info: academy category, budget, reputation, current staff
+   - Available roles at each club (e.g., Age Group Coach at Cat 3, Academy Manager at Cat 2)
+   - License requirements shown per role (greyed out if unqualified)
+5. **World settings**:
    - World database size: Small (1 league) / Medium / Large (future)
-4. **Confirmation screen** — Summary of choices
-5. **World generation** — Loading screen while Rust generates clubs, players, staff
+   - Difficulty modifiers: Development speed, board patience, AI competition level
+6. **Confirmation screen** — Summary of choices
+7. **World generation** — Loading screen while Rust generates clubs, players (U14-U21), staff, feeder pipeline
 
 ### 2.6 SQLite Save/Load
 
@@ -318,12 +419,15 @@ Use `rmp-serde` (MessagePack) for compact binary serialization of the full Caree
 ## Deliverables Checklist
 
 - [ ] All Rust data structures compile and serialize/deserialize correctly
-- [ ] JSON data files load successfully (leagues, clubs, names)
-- [ ] Player generation creates realistic youth players with FM-style attributes
-- [ ] New Game wizard works end-to-end: create director -> generate world -> see career profile
+- [ ] Grade system: raw f32 attributes convert to F- through S+ grades relative to age group + position
+- [ ] Feeder pipeline generates realistic U14 intake pool based on academy quality
+- [ ] JSON data files load successfully (leagues, clubs, names, grade_tables)
+- [ ] Player generation creates realistic youth players (U14-U21) with f32 attributes
+- [ ] "Start Unemployed" path: create director -> see career profile (unemployed)
+- [ ] "Choose a Club" path: create director -> pick club/role -> start employed
 - [ ] Career profile screen shows director info, license level, employment status
 - [ ] Save/load works: save game, restart app, load game, state matches
-- [ ] Generated world has correct structure: league with clubs, clubs with academies with players
+- [ ] Generated world has correct structure: league with clubs, clubs with academies with U14-U21 players + feeder pipeline
 
 ---
 
@@ -331,19 +435,20 @@ Use `rmp-serde` (MessagePack) for compact binary serialization of the full Caree
 
 ```
 src-tauri/src/data/
-  mod.rs, player.rs, staff.rs, club.rs, league.rs, career.rs
+  mod.rs, player.rs, staff.rs, club.rs, league.rs, career.rs, grades.rs
 
 src-tauri/src/simulation/
-  player_gen.rs, world_gen.rs
+  player_gen.rs, world_gen.rs, feeder_pipeline.rs
 
 src-tauri/src/db/
   schema.rs (expanded)
 
 src-tauri/resources/data/
-  leagues.json, clubs.json, names.json, attributes.toml
+  leagues.json, clubs.json, names.json, attributes.toml, grade_tables.toml
 
 src/components/new-game/
-  NewGameFlow.tsx, DirectorCreation.tsx, WorldSettings.tsx
+  NewGameFlow.tsx, GameModeSelect.tsx, DirectorCreation.tsx,
+  ClubSelection.tsx, WorldSettings.tsx
 
 src/components/career/
   CareerProfile.tsx
